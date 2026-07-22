@@ -1,0 +1,163 @@
+openapi: "3.1.0"
+info:
+  title: Sapphire Health Event Ingestion API — Body Temperature Extension
+  version: "1.1.0"
+  description: >
+    Extension to the existing health event ingestion API to support body
+    temperature metric ingestion. All endpoints require a valid bearer token.
+
+paths:
+  /health-events/body-temperature:
+    post:
+      summary: Ingest a single body temperature reading
+      operationId: ingestBodyTemperatureReading
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BodyTemperatureIngestionRequest'
+      responses:
+        "202":
+          description: Reading accepted and durably queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IngestionAcceptedResponse'
+        "400":
+          description: Validation error (out-of-range value, missing required field)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorResponse'
+        "429":
+          description: Rate limit exceeded
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: Seconds until the client may retry
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitErrorResponse'
+        "503":
+          description: Service temporarily unavailable; client should retry with exponential back-off
+
+  /health-events/body-temperature/batch:
+    post:
+      summary: Ingest a batch of body temperature readings (max 500)
+      operationId: ingestBodyTemperatureBatch
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BodyTemperatureBatchRequest'
+      responses:
+        "207":
+          description: Multi-status — per-record accept/reject results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchIngestionResponse'
+        "400":
+          description: Entire batch structurally invalid (e.g., exceeds max batch size)
+        "429":
+          description: Rate limit exceeded
+
+  /health-metrics/{userId}/body-temperature:
+    delete:
+      summary: Delete a specific temperature reading owned by the user
+      operationId: deleteBodyTemperatureReading
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: readingId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Reading deleted (soft-deleted; audit log updated)
+        "403":
+          description: Caller does not own the reading
+        "404":
+          description: Reading not found
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    BodyTemperatureIngestionRequest:
+      type: object
+      required: [deviceId, ingestionSource, value, unit, timestamp]
+      properties:
+        deviceId:          { type: string, maxLength: 128 }
+        ingestionSource:   { type: string, enum: [DEVICE, API, MANUAL] }
+        value:             { type: number }
+        unit:              { type: string, enum: [CELSIUS, FAHRENHEIT] }
+        timestamp:         { type: string, format: date-time }
+        measurementMethod: { type: string, enum: [ORAL, AXILLARY, TYMPANIC, TEMPORAL, RECTAL], nullable: true }
+
+    BodyTemperatureBatchRequest:
+      type: object
+      required: [readings]
+      properties:
+        readings:
+          type: array
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/BodyTemperatureIngestionRequest'
+
+    IngestionAcceptedResponse:
+      type: object
+      properties:
+        eventId:   { type: string, format: uuid }
+        status:    { type: string, enum: [ACCEPTED] }
+        timestamp: { type: string, format: date-time }
+
+    BatchIngestionResponse:
+      type: object
+      properties:
+        accepted: { type: integer }
+        rejected: { type: integer }
+        results:
+          type: array
+          items:
+            type: object
+            properties:
+              index:   { type: integer }
+              status:  { type: string, enum: [ACCEPTED, REJECTED] }
+              eventId: { type: string, format: uuid, nullable: true }
+              error:   { type: string, nullable: true }
+
+    ValidationErrorResponse:
+      type: object
+      properties:
+        code:    { type: string }
+        message: { type: string }
+        field:   { type: string, nullable: true }
+
+    RateLimitErrorResponse:
+      type: object
+      properties:
+        code:       { type: string, example: RATE_LIMIT_EXCEEDED }
+        message:    { type: string }
+        retryAfter: { type: integer, description: "Seconds until retry is permitted" }
