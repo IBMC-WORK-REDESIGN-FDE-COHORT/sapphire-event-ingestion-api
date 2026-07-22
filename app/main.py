@@ -1,4 +1,4 @@
-"""
+﻿"""
 FastAPI application entry point for Health Metrics Ingestion API
 """
 
@@ -25,6 +25,7 @@ from opentelemetry.exporter.otlp.proto.grpc._log_exporter import OTLPLogExporter
 # OpenTelemetry Resources
 from opentelemetry.sdk.resources import Resource, SERVICE_NAME
 
+from app.routers.body_temperature import router as body_temperature_router
 from app.api.v1.router import api_router
 from app.config import settings
 from app.core.exceptions import (
@@ -233,3 +234,4 @@ if __name__ == "__main__":
     )
 
 # Made with Bob
+
